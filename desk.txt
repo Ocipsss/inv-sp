@@ -1,0 +1,69 @@
+## 🏗️ Arsitektur Tech Stack: "Sinar Pagi" (Vite 7 Edition)
+
+Sistem dirancang dengan arsitektur **Offline-First & Edge-Heavy**, memastikan kecepatan transaksi retail tetap maksimal meskipun jaringan internet tidak stabil (terutama saat pemindaian barang).
+
+| Komponen | Teknologi | Peran Strategis |
+| :--- | :--- | :--- |
+| **Frontend** | **Vue 3 (Composition API) + TS** | Logika antarmuka reaktif, performa tinggi, dan *type-safe*. |
+| **Build Tool** | **Vite 7** | Ekosistem pengembangan tercepat dengan fitur *Hot Module Replacement* instan. |
+| **Styling** | **Tailwind CSS 4** | Desain *mobile-first* ultra-ringan dengan sistem engine baru. |
+| **Local Database** | **Dexie.js (IndexedDB)** | Database utama di perangkat untuk akses data produk <10ms. |
+| **Cloud Sync** | **Firebase (Firestore & Auth)** | Sinkronisasi data multi-perangkat dan backup data permanen. |
+| **Utilities** | **VueUse & Pinia** | Deteksi status online, manajemen state, dan *lifecycle* aplikasi. |
+| **Hardware** | **html5-qrcode** | Akses kamera untuk pemindaian barcode tanpa alat tambahan. |
+| **Distribution** | **Vite PWA Plugin** | Menjadikan web bisa diinstal di HP (Android/iOS) dan dibuka tanpa sinyal. |
+
+---
+
+## 🚀 Daftar Fitur & Logika Bisnis Terintegrasi
+
+### 1. Sistem Identifikasi & Smart Input (Front-End Logic)
+* **Barcode Auto-Lookup (Instant Callback):**
+    * Integrasi kamera via `html5-qrcode`. Begitu barcode terdeteksi, sistem langsung menjalankan query ke Dexie: `db.products.get({sku: code})`.
+    * **Jika ditemukan:** Form otomatis terisi data produk (Nama, Satuan, Harga Jual terakhir).
+    * **Jika baru:** Sistem otomatis membuka modal "Produk Baru" dengan SKU yang sudah terisi hasil scan.
+* **Smart Autocomplete Search:** Pencarian berbasis nama atau SKU menggunakan **Headless UI** yang menarik data langsung dari IndexedDB (Tanpa *loading* server).
+* **Auto-Fill Data Riwayat:** Saat produk lama terpilih, sistem otomatis menarik: SKU, Satuan Eceran, dan Harga Jual terakhir.
+* **Smart Keyboard (Numpad):** Penggunaan atribut `inputmode="numeric"` pada semua kolom angka (SKU, Harga, Stok, Isi per Dus) untuk memicu numpad otomatis di HP.
+
+### 2. Logika Pemecahan Harga & Satuan (Unit Conversion)
+* **Unit Price Splitter (Grosir ke Ecer):** Fitur cerdas untuk menghitung modal saat membeli barang dalam satuan besar (Dus/Karton/Lusin).
+    * *Input:* Harga Beli per Dus + Jumlah isi (Conversion Rate).
+    * *Output:* Otomatis menghitung **"Harga Modal per Pcs"** secara *real-time*.
+* **Multi-Unit Stock Translation:** Pembelian dicatat dalam satuan beli asli (misal: 1 Dus), namun stok utama di tabel `products` otomatis dikonversi dan bertambah dalam satuan terkecil (misal: +24 Pcs).
+* **Dynamic Margin Calculator:** Menampilkan persentase keuntungan secara *real-time* saat admin mengetik harga jual baru, dibandingkan dengan harga modal hasil pecahan tadi.
+
+### 3. Analisis Harga & Relasi Agen (Insight Logic)
+* **Insight Harga Agen:** Saat menginput harga modal baru, sistem menampilkan teks info: *"Harga beli terakhir dari [Nama Agen]: Rp [Harga]"*. Membantu admin **Sinar Pagi** memantau tren harga distributor.
+* **Supplier Suggestion:** Input nama distributor dilengkapi autocomplete yang datanya ditarik dari riwayat transaksi (tabel `suppliers`) untuk mempercepat pengisian agen/sales.
+
+### 4. Integritas Data & Sinkronisasi (Back-End Logic)
+* **Atomic Transactions:** Menggunakan `db.transaction()` Dexie. Sekali klik "Simpan", sistem menjamin:
+    1.  Tabel `purchases` mencatat histori nota belanja.
+    2.  Tabel `products` mengupdate jumlah stok eceran.
+    3.  Tabel `suppliers` mendaftarkan agen baru (jika belum ada).
+    *Jika salah satu proses gagal, seluruh perubahan dibatalkan (Data tetap konsisten).*
+* **Unique SKU Enforcement:** Validasi di level database untuk mencegah duplikasi kode barang secara tidak sengaja.
+* **Background Cloud Sync:** Menggunakan **VueUse (`useOnline`)**. Aplikasi mendeteksi saat internet tersedia, lalu otomatis mem-push data dari Dexie yang berlabel `synced: false` ke **Firebase Firestore**.
+
+---
+
+## 📋 Alur Kerja Sempurna (The Perfect Workflow)
+
+
+
+1.  **Scan/Ketik:** Admin scan barcode produk atau ketik nama. *Callback* scanner langsung mencari ke Dexie.
+2.  **Input Pembelian:** Admin memasukkan Jumlah Beli dan memilih Satuan (Grosir atau Ecer).
+3.  **Breakdown (Jika Grosir):** Jika memilih "Dus", admin mengisi kolom "Isi per Dus". Sistem menghitung modal per pcs secara otomatis.
+4.  **Tentukan Harga Jual:** Admin melihat margin profit yang muncul otomatis berdasarkan harga modal hasil pecahan.
+5.  **Identifikasi Agen:** Mengetik nama agen (muncul saran otomatis dari riwayat belanja sebelumnya).
+6.  **Simpan:** Data masuk ke penyimpanan lokal HP (Offline). Stok terupdate. Notifikasi sukses muncul instan.
+7.  **Sinkron:** Saat HP mendapatkan sinyal, data terkirim ke awan sebagai backup dan agar bisa diakses dari perangkat lain.
+
+---
+
+## 🗄️ Skema Database (Dexie.js Schema)
+
+* **`products`**: `++id, &sku, name, baseUnit, stockInBaseUnit, lastPricePerBaseUnit`
+* **`purchases`**: `++id, productId, supplierName, purchasedUnit, qtyPurchased, conversionRate, pricePerPurchasedUnit, timestamp`
+* **`suppliers`**: `++id, &name`
